@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Send, User, Loader2, Copy, Check, Mic, Minus, Square, X as CloseIcon } from "lucide-react";
 import { askAssistant } from "@/app/actions/ai-assistant";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
 import Image from "next/image";
@@ -17,6 +17,88 @@ interface Message {
   role: "user" | "assistant";
   content: string;
 }
+
+const markdownComponents: Components = {
+  p: ({ children }) => <p className="mb-3.5 last:mb-0 leading-relaxed">{children}</p>,
+  h1: ({ children }) => (
+    <h1 className="text-base font-bold text-foreground mt-5 mb-2.5 first:mt-0 leading-snug">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="text-[15px] font-semibold text-foreground mt-5 mb-2.5 first:mt-0 leading-snug">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="text-sm font-semibold text-foreground mt-4 mb-2 first:mt-0 leading-snug">
+      {children}
+    </h3>
+  ),
+  h4: ({ children }) => (
+    <h4 className="text-sm font-semibold text-foreground/90 mt-3.5 mb-1.5 first:mt-0 leading-snug">
+      {children}
+    </h4>
+  ),
+  ul: ({ children }) => (
+    <ul className="list-disc pl-5 my-3 space-y-2 first:mt-0 last:mb-0">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="list-decimal pl-5 my-3 space-y-2.5 first:mt-0 last:mb-0">{children}</ol>
+  ),
+  li: ({ children }) => (
+    <li className="leading-relaxed [&>p]:mb-1.5 [&>p:last-child]:mb-0 [&>ul]:mt-1.5 [&>ul]:mb-0 [&>ol]:mt-1.5 [&>ol]:mb-0">
+      {children}
+    </li>
+  ),
+  hr: () => <hr className="my-4 border-t border-white/10" />,
+  blockquote: ({ children }) => (
+    <blockquote className="my-3.5 border-l-2 border-primary/40 pl-3.5 italic text-muted-foreground">
+      {children}
+    </blockquote>
+  ),
+  table: ({ children }) => (
+    <div className="my-4 w-full overflow-x-auto rounded-lg border border-white/10">
+      <table className="w-full text-xs border-collapse">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-white/5">{children}</thead>,
+  th: ({ children }) => (
+    <th className="px-3 py-2 text-left font-semibold text-foreground whitespace-nowrap">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="px-3 py-2 text-foreground/90 whitespace-nowrap">{children}</td>
+  ),
+  pre: ({ children }) => (
+    <pre className="my-3.5 overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-xs leading-relaxed [&_code]:bg-transparent [&_code]:p-0">
+      {children}
+    </pre>
+  ),
+  code: ({ className, children }) => (
+    <code
+      className={
+        className ? className : "rounded bg-white/10 px-1.5 py-0.5 font-mono text-xs"
+      }
+    >
+      {children}
+    </code>
+  ),
+  strong: ({ children }) => (
+    <strong className="font-semibold text-foreground">{children}</strong>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline underline-offset-2 hover:opacity-80"
+    >
+      {children}
+    </a>
+  ),
+};
 
 export function AIAssistant() {
   const [isOpen, setIsOpen] = useState(false);
@@ -216,17 +298,22 @@ export function AIAssistant() {
                 )}
               </div>
 
-              <div className={`flex flex-col max-w-[85%] ${msg.role === "user" ? "items-end" : "items-start"}`}>
+              <div className={`flex flex-col min-w-0 max-w-[88%] ${msg.role === "user" ? "items-end" : "items-start"}`}>
                 <div
-                  className={`text-sm px-4 py-3 rounded-xl ${msg.role === "user"
-                    ? "bg-primary text-primary-foreground rounded-tr-none"
-                    : "bg-surface text-foreground rounded-tl-none border prose prose-sm prose-p:leading-relaxed prose-p:mb-5 prose-ul:mb-5 prose-li:mb-3 prose-pre:bg-muted prose-pre:text-muted-foreground prose-a:text-primary max-w-none [&>p:last-child]:mb-0"
+                  className={`text-sm rounded-xl max-w-full ${msg.role === "user"
+                    ? "px-4 py-3 bg-primary text-primary-foreground rounded-tr-none"
+                    : "px-4 py-3.5 bg-surface text-foreground/95 rounded-tl-none border leading-relaxed"
                     }`}
                 >
                   {msg.role === "user" ? (
                     <div className="whitespace-pre-wrap">{msg.content}</div>
                   ) : (
-                    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{msg.content}</ReactMarkdown>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm, remarkBreaks]}
+                      components={markdownComponents}
+                    >
+                      {msg.content}
+                    </ReactMarkdown>
                   )}
                 </div>
 

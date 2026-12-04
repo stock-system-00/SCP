@@ -9,11 +9,12 @@ export async function importVendasCSV(formData: FormData) {
   if (!user) {
     return { success: false, error: "Não autorizado." };
   }
-  
+
   const ownerId = user.ownerId || user.id;
+  const lojaFilter = user.activeLojaId ? { lojaId: user.activeLojaId } : {};
 
   const file = formData.get("file") as File;
-  const mode = formData.get("mode") as string || "lote";
+  const mode = (formData.get("mode") as string) || "lote";
   const dataManual = formData.get("data") as string;
 
   if (!file) {
@@ -26,10 +27,10 @@ export async function importVendasCSV(formData: FormData) {
 
   try {
     const text = await file.text();
-    const lines = text.split(/\r?\n/).filter(line => line.trim() !== "");
-    
-    let startIndex = 1; // Pular cabeçalho
-    
+    const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
+
+    const startIndex = 1; // Pular cabeçalho
+
     if (lines.length < 2) {
       return { success: false, error: "O arquivo parece estar vazio ou não possui dados suficientes." };
     }
@@ -41,122 +42,189 @@ export async function importVendasCSV(formData: FormData) {
       return isNaN(parsed) ? 0 : parsed;
     };
 
-    let processedCount = 0;
-    const vendaDiariaCache: Record<string, string> = {}; 
-
-    // Se for isolado, já sabemos a data
     let dateObjIsolado: Date | null = null;
-    let vendaDiariaIdIsolado: string | null = null;
+    let dateKeyIsolado = "";
     if (mode === "isolado") {
       const [year, month, day] = dataManual.split("-").map(Number);
-      dateObjIsolado = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
-      
-      let vendaDiaria = await prisma.vendaDiaria.findFirst({
-        where: { 
-          data: dateObjIsolado, 
-          ownerId,
-          ...(user.activeLojaId && { lojaId: user.activeLojaId })
-        }
-      });
-      if (!vendaDiaria) {
-        vendaDiaria = await prisma.vendaDiaria.create({
-          data: { 
-            data: dateObjIsolado, 
-            ownerId, 
-            lojaId: user.activeLojaId || null 
-          }
-        });
+      if (isNaN(year) || isNaN(month) || isNaN(day)) {
+        return { success: false, error: "Data inválida para importação isolada." };
       }
-      vendaDiariaIdIsolado = vendaDiaria.id;
+      dateObjIsolado = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
+      dateKeyIsolado = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     }
+
+    // 1. Parsear todas as linhas em memória sem consultas ao banco
+    interface ParsedVendaRow {
+      dateKey: string;
+      dateObj: Date;
+      codItem: string;
+      qtd: number;
+      valLiquido: number;
+    }
+
+    const parsedRows: ParsedVendaRow[] = [];
+    const uniqueCodItems = new Set<string>();
 
     for (let i = startIndex; i < lines.length; i++) {
       const line = lines[i];
-      const separator = line.includes(";") ? ";" : (line.includes("\t") ? "\t" : ",");
-      const cols = line.split(separator).map(c => c.trim().replace(/^"|"$/g, ''));
-      
-      if (cols.length < 5) continue; // Linha inválida
+      const separator = line.includes(";") ? ";" : line.includes("\t") ? "\t" : ",";
+      const cols = line.split(separator).map((c) => c.trim().replace(/^"|"$/g, ""));
+
+      if (cols.length < 5) continue;
 
       let codItem = "";
       let qtdStr = "";
       let valLiquidoStr = "";
-      let vendaDiariaId = "";
+      let dateKey = "";
+      let dateObj: Date;
 
       if (mode === "lote") {
-        const dtaEmissao = cols[0];  // A
-        codItem = cols[1];           // B
-        qtdStr = cols[5];            // F
-        valLiquidoStr = cols[8];     // I
+        const dtaEmissao = cols[0]; // A
+        codItem = cols[1];          // B
+        qtdStr = cols[5];           // F
+        valLiquidoStr = cols[8];    // I
 
         if (!dtaEmissao || !codItem) continue;
 
-        const dateParts = dtaEmissao.split('/');
+        const dateParts = dtaEmissao.split("/");
         if (dateParts.length !== 3) continue;
         const day = parseInt(dateParts[0], 10);
         const month = parseInt(dateParts[1], 10);
         const year = parseInt(dateParts[2], 10);
-        
-        const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        
-        vendaDiariaId = vendaDiariaCache[dateKey];
-        if (!vendaDiariaId) {
-          const dateObj = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
-          let vendaDiaria = await prisma.vendaDiaria.findFirst({
-            where: { 
-              data: dateObj, 
-              ownerId,
-              ...(user.activeLojaId && { lojaId: user.activeLojaId })
-            }
-          });
-          if (!vendaDiaria) {
-            vendaDiaria = await prisma.vendaDiaria.create({
-              data: { 
-                data: dateObj, 
-                ownerId, 
-                lojaId: user.activeLojaId || null 
-              }
-            });
-          }
-          vendaDiariaId = vendaDiaria.id;
-          vendaDiariaCache[dateKey] = vendaDiariaId;
+
+        if (
+          isNaN(day) ||
+          isNaN(month) ||
+          isNaN(year) ||
+          day < 1 ||
+          day > 31 ||
+          month < 1 ||
+          month > 12
+        ) {
+          continue;
         }
 
+        dateKey = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        dateObj = new Date(Date.UTC(year, month - 1, day, 12, 0, 0, 0));
       } else {
         codItem = cols[2];
         qtdStr = cols[4];
         valLiquidoStr = cols[7];
 
         if (!codItem) continue;
-        vendaDiariaId = vendaDiariaIdIsolado!;
+        dateKey = dateKeyIsolado;
+        dateObj = dateObjIsolado!;
       }
 
-      const baseWhereItem: any = { codigoInterno: codItem, ownerId };
-      if (user.activeLojaId) baseWhereItem.lojaId = user.activeLojaId;
-
-      const item = await prisma.item.findFirst({
-        where: baseWhereItem
+      parsedRows.push({
+        dateKey,
+        dateObj,
+        codItem,
+        qtd: parseBrazilianDecimal(qtdStr),
+        valLiquido: parseBrazilianDecimal(valLiquidoStr),
       });
-      
-      if (!item) continue;
-      
-      const qtd = parseBrazilianDecimal(qtdStr);
-      const valLiquido = parseBrazilianDecimal(valLiquidoStr);
+      uniqueCodItems.add(codItem);
+    }
 
-      await prisma.vendaItem.create({
-        data: {
-          vendaDiariaId: vendaDiariaId,
-          itemId: item.id,
-          quantidade: qtd,
-          valorLiquido: valLiquido,
-          precoMedio: 0,
+    if (parsedRows.length === 0) {
+      return { success: true, count: 0 };
+    }
+
+    // 2. Buscar todos os itens em lote (chunks de 2000 para respeitar limite de parâmetros)
+    const itemMap = new Map<string, string>();
+    const codItemList = Array.from(uniqueCodItems);
+    const ITEM_LOOKUP_CHUNK = 2000;
+
+    for (let i = 0; i < codItemList.length; i += ITEM_LOOKUP_CHUNK) {
+      const chunk = codItemList.slice(i, i + ITEM_LOOKUP_CHUNK);
+      const foundItems = await prisma.item.findMany({
+        where: {
+          ownerId,
+          ...lojaFilter,
+          codigoInterno: { in: chunk },
+        },
+        select: { id: true, codigoInterno: true },
+      });
+
+      for (const item of foundItems) {
+        if (!itemMap.has(item.codigoInterno)) {
+          itemMap.set(item.codigoInterno, item.id);
         }
+      }
+    }
+
+    // 3. Filtrar linhas com item válido no catálogo e coletar datas necessárias
+    const matchedRows = parsedRows.filter((row) => itemMap.has(row.codItem));
+    if (matchedRows.length === 0) {
+      return { success: true, count: 0 };
+    }
+
+    const neededDatesMap = new Map<string, Date>();
+    for (const row of matchedRows) {
+      if (!neededDatesMap.has(row.dateKey)) {
+        neededDatesMap.set(row.dateKey, row.dateObj);
+      }
+    }
+
+    // 4. Buscar VendaDiaria existentes e criar apenas as faltantes em lote
+    const existingVendas = await prisma.vendaDiaria.findMany({
+      where: {
+        ownerId,
+        ...lojaFilter,
+        data: { in: Array.from(neededDatesMap.values()) },
+      },
+      select: { id: true, data: true },
+    });
+
+    const vendaDiariaMap = new Map<string, string>();
+    for (const v of existingVendas) {
+      const key = v.data.toISOString().slice(0, 10);
+      if (!vendaDiariaMap.has(key)) {
+        vendaDiariaMap.set(key, v.id);
+      }
+    }
+
+    const missingDatesData = Array.from(neededDatesMap.entries())
+      .filter(([dateKey]) => !vendaDiariaMap.has(dateKey))
+      .map(([, dateObj]) => ({
+        data: dateObj,
+        ownerId,
+        lojaId: user.activeLojaId || null,
+      }));
+
+    if (missingDatesData.length > 0) {
+      const createdVendas = await prisma.vendaDiaria.createManyAndReturn({
+        data: missingDatesData,
+        select: { id: true, data: true },
       });
-      
-      processedCount++;
+
+      for (const v of createdVendas) {
+        const key = v.data.toISOString().slice(0, 10);
+        if (!vendaDiariaMap.has(key)) {
+          vendaDiariaMap.set(key, v.id);
+        }
+      }
+    }
+
+    // 5. Inserir VendaItem em lotes de 1000
+    const vendaItensToInsert = matchedRows.map((row) => ({
+      vendaDiariaId: vendaDiariaMap.get(row.dateKey)!,
+      itemId: itemMap.get(row.codItem)!,
+      quantidade: row.qtd,
+      valorLiquido: row.valLiquido,
+      precoMedio: 0,
+    }));
+
+    const INSERT_CHUNK = 1000;
+    for (let i = 0; i < vendaItensToInsert.length; i += INSERT_CHUNK) {
+      const chunk = vendaItensToInsert.slice(i, i + INSERT_CHUNK);
+      await prisma.vendaItem.createMany({
+        data: chunk,
+      });
     }
 
     revalidatePath("/vendas");
-    return { success: true, count: processedCount };
+    return { success: true, count: vendaItensToInsert.length };
   } catch (error: any) {
     console.error("Erro ao importar vendas:", error);
     return { success: false, error: "Erro interno ao processar o arquivo CSV. " + (error.message || "") };

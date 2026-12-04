@@ -6,41 +6,57 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export default async function VendasPage() {
   const session = await getSession();
   const ownerId = session?.ownerId || session?.id || "";
 
-  // Busca as vendas diárias e o resumo (total de itens e valor total)
+  // Busca apenas os cabeçalhos das vendas diárias e agrega os totais no banco
   const vendasDiarias = await prisma.vendaDiaria.findMany({
-    where: { 
+    where: {
       ownerId,
-      ...(session?.activeLojaId && { lojaId: session.activeLojaId })
+      ...(session?.activeLojaId && { lojaId: session.activeLojaId }),
     },
-    include: {
-      itens: {
-        select: {
-          valorLiquido: true,
-        }
-      },
-      _count: {
-        select: { itens: true }
-      }
+    select: {
+      id: true,
+      data: true,
+      dataImportacao: true,
     },
     orderBy: {
-      data: "desc"
-    }
+      data: "desc",
+    },
   });
 
+  const vendaIds = vendasDiarias.map((v) => v.id);
+  const totaisPorVenda =
+    vendaIds.length > 0
+      ? await prisma.vendaItem.groupBy({
+          by: ["vendaDiariaId"],
+          where: { vendaDiariaId: { in: vendaIds } },
+          _sum: { valorLiquido: true },
+          _count: { _all: true },
+        })
+      : [];
 
-  const resumoVendas = vendasDiarias.map((venda: any) => {
-    const valorTotal = venda.itens.reduce((acc: any, item: any) => acc + Number(item.valorLiquido), 0);
+  const totaisMap = new Map(
+    totaisPorVenda.map((t) => [
+      t.vendaDiariaId,
+      {
+        totalItens: t._count._all,
+        valorTotal: Number(t._sum.valorLiquido ?? 0),
+      },
+    ])
+  );
+
+  const resumoVendas = vendasDiarias.map((venda) => {
+    const resumo = totaisMap.get(venda.id);
     return {
       id: venda.id,
       data: venda.data,
       dataImportacao: venda.dataImportacao,
-      totalItens: venda._count.itens,
-      valorTotal
+      totalItens: resumo?.totalItens ?? 0,
+      valorTotal: resumo?.valorTotal ?? 0,
     };
   });
 

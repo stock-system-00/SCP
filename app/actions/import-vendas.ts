@@ -3,6 +3,7 @@
 import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { invalidateDashboardCache } from "@/lib/dashboard-cache";
 
 export async function importVendasCSV(formData: FormData) {
   const user = await getSession();
@@ -224,6 +225,7 @@ export async function importVendasCSV(formData: FormData) {
     }
 
     revalidatePath("/vendas");
+    invalidateDashboardCache(ownerId, user.activeLojaId);
     return { success: true, count: vendaItensToInsert.length };
   } catch (error: any) {
     console.error("Erro ao importar vendas:", error);
@@ -248,6 +250,7 @@ export async function deleteVenda(id: string) {
     });
 
     revalidatePath("/vendas");
+    invalidateDashboardCache(ownerId, session.activeLojaId);
     return { success: true };
   } catch (error: any) {
     console.error("Erro ao excluir venda:", error);
@@ -283,6 +286,7 @@ export async function deleteVendasEmLote(ids: string[]) {
     }
 
     revalidatePath("/vendas");
+    invalidateDashboardCache(ownerId, session.activeLojaId);
     return { success: true, count: result.count };
   } catch (error: any) {
     console.error("Erro ao excluir vendas em lote:", error);

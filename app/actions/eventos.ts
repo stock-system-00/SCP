@@ -3,6 +3,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { invalidateDashboardCache } from "@/lib/dashboard-cache";
 import { getSession } from "@/lib/session";
 import { requireServerPermission, checkServerPermission } from "@/lib/server-permissions";
 import { EventoStatus } from "@prisma/client";
@@ -178,6 +179,7 @@ export async function createEvento(data: CreateEventoData) {
       },
     });
     revalidatePath("/eventos");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     return { success: false, message: "Erro ao salvar evento." };
@@ -208,6 +210,7 @@ export async function updateEventoStatus(id: string, novoStatus: EventoStatus) {
       },
     });
     revalidatePath("/eventos");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     return { success: false, message: "Erro ao atualizar." };
@@ -224,6 +227,7 @@ export async function deleteEvento(id: string) {
 
     await prisma.evento.delete({ where: baseWhere });
     revalidatePath("/eventos");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     return { success: false, message: "Erro ao excluir." };

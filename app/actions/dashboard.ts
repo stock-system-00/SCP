@@ -1,9 +1,14 @@
 
 "use server";
 
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
-
 import { requireServerPermission } from "@/lib/server-permissions";
+import {
+  DASHBOARD_CACHE_TTL_SECONDS,
+  dashboardOwnerTag,
+  dashboardStoreTag,
+} from "@/lib/dashboard-cache";
 
 export async function getDashboardStats() {
   try {
@@ -181,181 +186,236 @@ export async function getRealDashboardMetrics(diasIsoA: string[], diasIsoB: stri
       return { success: true, data: { linhasA: [], linhasB: [], xmlsImportadosA: 0, xmlsImportadosB: 0, serie: [] } };
     }
 
-    const minDateStr = allDias[0];
-    const maxDateStr = allDias[allDias.length - 1];
-    const minDate = new Date(`${minDateStr}T00:00:00Z`);
-    const maxDate = new Date(`${maxDateStr}T23:59:59Z`);
+    const ownerId = session.ownerId;
+    const lojaId = session.activeLojaId || null;
 
-
-    const itens = await prisma.item.findMany({
-      where: {
-        ownerId: session.ownerId,
-        ...(session.activeLojaId && { lojaId: session.activeLojaId })
-      },
-      select: { id: true, codigoInterno: true, nome: true, custo: true, precoVenda: true, categoria: { select: { nome: true } } }
-    });
-
-
-    const nfes = await prisma.nFeCompra.findMany({
-      where: { ownerId: session.ownerId, ...(session.activeLojaId && { lojaId: session.activeLojaId }), dataEmissao: { gte: minDate, lte: maxDate } },
-      include: { itens: true }
-    });
-
-
-    const vendas = await prisma.vendaDiaria.findMany({
-      where: { ownerId: session.ownerId, ...(session.activeLojaId && { lojaId: session.activeLojaId }), data: { gte: minDate, lte: maxDate } },
-      include: { itens: true }
-    });
-
-
-    const eventos = await prisma.evento.findMany({
-      where: { ownerId: session.ownerId, ...(session.activeLojaId && { lojaId: session.activeLojaId }), dataHora: { gte: minDate, lte: maxDate }, status: { notIn: ["rascunho", "rejeitado"] }, motivo: { notIn: ["Devolução", "Devolucao", "devolução", "devolucao"] } }
-    });
-
-
-    const dailyData: Record<string, Record<string, { chegou: number, vendido: number, perdido: number, faturamentoReal: number }>> = {};
-    const globalXmlCount: Record<string, number> = {};
-
-    for (const d of allDias) {
-      dailyData[d] = {};
-      globalXmlCount[d] = 0;
-    }
-
-
-    for (const nfe of nfes) {
-      if (!nfe.dataEmissao) continue;
-      const dateStr = nfe.dataEmissao.toISOString().split("T")[0];
-      if (!dailyData[dateStr]) continue;
-      globalXmlCount[dateStr] += 1;
-      
-      for (const item of nfe.itens) {
-        if (!item.itemId) continue;
-        if (!dailyData[dateStr][item.itemId]) dailyData[dateStr][item.itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
-        dailyData[dateStr][item.itemId].chegou += Number(item.quantidade || 0);
+    const getCachedMetrics = unstable_cache(
+      async () => computeRealDashboardMetrics(ownerId, lojaId, diasIsoA, diasIsoB),
+      ["dashboard-estufa", ownerId, lojaId || "all", diasIsoA.join(","), diasIsoB.join(",")],
+      {
+        tags: [dashboardStoreTag(ownerId, lojaId), dashboardOwnerTag(ownerId)],
+        revalidate: DASHBOARD_CACHE_TTL_SECONDS,
       }
-    }
+    );
 
-
-    for (const venda of vendas) {
-      const dateStr = venda.data.toISOString().split("T")[0];
-      if (!dailyData[dateStr]) continue;
-      
-      for (const item of venda.itens) {
-        if (!dailyData[dateStr][item.itemId]) dailyData[dateStr][item.itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
-        dailyData[dateStr][item.itemId].vendido += Number(item.quantidade || 0);
-        dailyData[dateStr][item.itemId].faturamentoReal += Number(item.valorLiquido || 0);
-      }
-    }
-
-
-    for (const evento of eventos) {
-      if (!evento.itemId) continue;
-      const dateStr = evento.dataHora.toISOString().split("T")[0];
-      if (!dailyData[dateStr]) continue;
-      
-      if (!dailyData[dateStr][evento.itemId]) dailyData[dateStr][evento.itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
-      dailyData[dateStr][evento.itemId].perdido += Number(evento.quantidade || 0);
-    }
-
-
-    const catalogMap: Record<string, any> = {};
-    for (const item of itens) {
-      catalogMap[item.id] = {
-        codigo: item.codigoInterno,
-        descricao: item.nome,
-        categoria: item.categoria?.nome || "Sem Categoria",
-        custo: Number(item.custo || 0),
-        precoVenda: Number(item.precoVenda || 0),
-        limitePerda: 0
-      };
-    }
-
-    const buildLinhasParaDias = (dias: string[]) => {
-      const result: any[] = [];
-      const itemAgg: Record<string, { chegou: number, vendido: number, perdido: number, faturamentoReal: number }> = {};
-      let xmlsImportados = 0;
-
-      for (const d of dias) {
-        if (!dailyData[d]) continue;
-        xmlsImportados += globalXmlCount[d] || 0;
-        
-        for (const [itemId, stats] of Object.entries(dailyData[d])) {
-          if (!itemAgg[itemId]) itemAgg[itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
-          itemAgg[itemId].chegou += stats.chegou;
-          itemAgg[itemId].vendido += stats.vendido;
-          itemAgg[itemId].perdido += stats.perdido;
-          itemAgg[itemId].faturamentoReal += (stats.faturamentoReal || 0);
-        }
-      }
-
-      for (const [itemId, stats] of Object.entries(itemAgg)) {
-        if (!catalogMap[itemId]) continue;
-        result.push({
-          ...catalogMap[itemId],
-          chegou: stats.chegou,
-          vendido: stats.vendido,
-          perdido: stats.perdido,
-          faturamentoReal: stats.faturamentoReal
-        });
-      }
-
-      return { linhas: result, xmlsImportados };
-    };
-
-    const resA = buildLinhasParaDias(diasIsoA);
-    const resB = buildLinhasParaDias(diasIsoB);
-
-
-    const serie = diasIsoA.map((d, i) => {
-      const dB = diasIsoB[i];
-      let fatA = 0;
-      let lucroA = 0;
-      let chegouA = 0;
-      let perdidoA = 0;
-      let fatB = 0;
-
-      if (dailyData[d]) {
-        for (const [itemId, stats] of Object.entries(dailyData[d])) {
-          const p = catalogMap[itemId];
-          if (!p) continue;
-          fatA += stats.faturamentoReal || (stats.vendido * p.precoVenda);
-          lucroA += (stats.faturamentoReal || (stats.vendido * p.precoVenda)) - (stats.vendido * p.custo) - (stats.perdido * p.custo);
-          chegouA += stats.chegou;
-          perdidoA += stats.perdido;
-        }
-      }
-
-      if (dB && dailyData[dB]) {
-        for (const [itemId, stats] of Object.entries(dailyData[dB])) {
-          const p = catalogMap[itemId];
-          if (!p) continue;
-          fatB += stats.faturamentoReal || (stats.vendido * p.precoVenda);
-        }
-      }
-
-      return {
-        dia: d.slice(8) + "/" + d.slice(5, 7),
-        Faturamento: Math.round(fatA),
-        Lucro: Math.round(lucroA),
-        Perda: chegouA > 0 ? Number(((perdidoA / chegouA) * 100).toFixed(1)) : 0,
-        comparado: Math.round(fatB)
-      };
-    });
-
-    return {
-      success: true,
-      data: {
-        linhasA: resA.linhas,
-        linhasB: resB.linhas,
-        xmlsImportadosA: resA.xmlsImportados,
-        xmlsImportadosB: resB.xmlsImportados,
-        serie
-      }
-    };
+    const data = await getCachedMetrics();
+    return { success: true, data };
   } catch (error: any) {
     console.error("Erro ao gerar as estatísticas reais do dashboard:", error);
     return { success: false, error: "Falha ao calcular dados reais do dashboard." };
   }
+}
+
+async function computeRealDashboardMetrics(
+  ownerId: string,
+  lojaId: string | null,
+  diasIsoA: string[],
+  diasIsoB: string[]
+) {
+  const allDias = [...new Set([...diasIsoA, ...diasIsoB])].sort();
+  const minDateStr = allDias[0];
+  const maxDateStr = allDias[allDias.length - 1];
+  const minDate = new Date(`${minDateStr}T00:00:00Z`);
+  const maxDate = new Date(`${maxDateStr}T23:59:59Z`);
+  const lojaFilter = lojaId ? { lojaId } : {};
+
+  const [nfes, vendas, eventos] = await Promise.all([
+    prisma.nFeCompra.findMany({
+      where: { ownerId, ...lojaFilter, dataEmissao: { gte: minDate, lte: maxDate } },
+      select: {
+        dataEmissao: true,
+        itens: {
+          select: {
+            itemId: true,
+            quantidade: true,
+          },
+        },
+      },
+    }),
+    prisma.vendaDiaria.findMany({
+      where: { ownerId, ...lojaFilter, data: { gte: minDate, lte: maxDate } },
+      select: {
+        data: true,
+        itens: {
+          select: {
+            itemId: true,
+            quantidade: true,
+            valorLiquido: true,
+          },
+        },
+      },
+    }),
+    prisma.evento.findMany({
+      where: {
+        ownerId,
+        ...lojaFilter,
+        dataHora: { gte: minDate, lte: maxDate },
+        status: { notIn: ["rascunho", "rejeitado"] },
+        motivo: { notIn: ["Devolução", "Devolucao", "devolução", "devolucao"] },
+      },
+      select: {
+        dataHora: true,
+        itemId: true,
+        quantidade: true,
+      },
+    }),
+  ]);
+
+  const dailyData: Record<string, Record<string, { chegou: number; vendido: number; perdido: number; faturamentoReal: number }>> = {};
+  const globalXmlCount: Record<string, number> = {};
+  const usedItemIds = new Set<string>();
+
+  for (const d of allDias) {
+    dailyData[d] = {};
+    globalXmlCount[d] = 0;
+  }
+
+  for (const nfe of nfes) {
+    if (!nfe.dataEmissao) continue;
+    const dateStr = nfe.dataEmissao.toISOString().split("T")[0];
+    if (!dailyData[dateStr]) continue;
+    globalXmlCount[dateStr] += 1;
+
+    for (const item of nfe.itens) {
+      if (!item.itemId) continue;
+      usedItemIds.add(item.itemId);
+      if (!dailyData[dateStr][item.itemId]) dailyData[dateStr][item.itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
+      dailyData[dateStr][item.itemId].chegou += Number(item.quantidade || 0);
+    }
+  }
+
+  for (const venda of vendas) {
+    const dateStr = venda.data.toISOString().split("T")[0];
+    if (!dailyData[dateStr]) continue;
+
+    for (const item of venda.itens) {
+      usedItemIds.add(item.itemId);
+      if (!dailyData[dateStr][item.itemId]) dailyData[dateStr][item.itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
+      dailyData[dateStr][item.itemId].vendido += Number(item.quantidade || 0);
+      dailyData[dateStr][item.itemId].faturamentoReal += Number(item.valorLiquido || 0);
+    }
+  }
+
+  for (const evento of eventos) {
+    if (!evento.itemId) continue;
+    const dateStr = evento.dataHora.toISOString().split("T")[0];
+    if (!dailyData[dateStr]) continue;
+
+    usedItemIds.add(evento.itemId);
+    if (!dailyData[dateStr][evento.itemId]) dailyData[dateStr][evento.itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
+    dailyData[dateStr][evento.itemId].perdido += Number(evento.quantidade || 0);
+  }
+
+  const usedIdsArray = Array.from(usedItemIds);
+  const itens =
+    usedIdsArray.length > 0
+      ? await prisma.item.findMany({
+          where: {
+            id: { in: usedIdsArray },
+            ownerId,
+            ...lojaFilter,
+          },
+          select: {
+            id: true,
+            codigoInterno: true,
+            nome: true,
+            custo: true,
+            precoVenda: true,
+            categoria: { select: { nome: true } },
+          },
+        })
+      : [];
+
+  const catalogMap: Record<string, any> = {};
+  for (const item of itens) {
+    catalogMap[item.id] = {
+      codigo: item.codigoInterno,
+      descricao: item.nome,
+      categoria: item.categoria?.nome || "Sem Categoria",
+      custo: Number(item.custo || 0),
+      precoVenda: Number(item.precoVenda || 0),
+      limitePerda: 0,
+    };
+  }
+
+  const buildLinhasParaDias = (dias: string[]) => {
+    const result: any[] = [];
+    const itemAgg: Record<string, { chegou: number; vendido: number; perdido: number; faturamentoReal: number }> = {};
+    let xmlsImportados = 0;
+
+    for (const d of dias) {
+      if (!dailyData[d]) continue;
+      xmlsImportados += globalXmlCount[d] || 0;
+
+      for (const [itemId, stats] of Object.entries(dailyData[d])) {
+        if (!itemAgg[itemId]) itemAgg[itemId] = { chegou: 0, vendido: 0, perdido: 0, faturamentoReal: 0 };
+        itemAgg[itemId].chegou += stats.chegou;
+        itemAgg[itemId].vendido += stats.vendido;
+        itemAgg[itemId].perdido += stats.perdido;
+        itemAgg[itemId].faturamentoReal += stats.faturamentoReal || 0;
+      }
+    }
+
+    for (const [itemId, stats] of Object.entries(itemAgg)) {
+      if (!catalogMap[itemId]) continue;
+      result.push({
+        ...catalogMap[itemId],
+        chegou: stats.chegou,
+        vendido: stats.vendido,
+        perdido: stats.perdido,
+        faturamentoReal: stats.faturamentoReal,
+      });
+    }
+
+    return { linhas: result, xmlsImportados };
+  };
+
+  const resA = buildLinhasParaDias(diasIsoA);
+  const resB = buildLinhasParaDias(diasIsoB);
+
+  const serie = diasIsoA.map((d, i) => {
+    const dB = diasIsoB[i];
+    let fatA = 0;
+    let lucroA = 0;
+    let chegouA = 0;
+    let perdidoA = 0;
+    let fatB = 0;
+
+    if (dailyData[d]) {
+      for (const [itemId, stats] of Object.entries(dailyData[d])) {
+        const p = catalogMap[itemId];
+        if (!p) continue;
+        fatA += stats.faturamentoReal || stats.vendido * p.precoVenda;
+        lucroA += (stats.faturamentoReal || stats.vendido * p.precoVenda) - stats.vendido * p.custo - stats.perdido * p.custo;
+        chegouA += stats.chegou;
+        perdidoA += stats.perdido;
+      }
+    }
+
+    if (dB && dailyData[dB]) {
+      for (const [itemId, stats] of Object.entries(dailyData[dB])) {
+        const p = catalogMap[itemId];
+        if (!p) continue;
+        fatB += stats.faturamentoReal || stats.vendido * p.precoVenda;
+      }
+    }
+
+    return {
+      dia: d.slice(8) + "/" + d.slice(5, 7),
+      Faturamento: Math.round(fatA),
+      Lucro: Math.round(lucroA),
+      Perda: chegouA > 0 ? Number(((perdidoA / chegouA) * 100).toFixed(1)) : 0,
+      comparado: Math.round(fatB),
+    };
+  });
+
+  return {
+    linhasA: resA.linhas,
+    linhasB: resB.linhas,
+    xmlsImportadosA: resA.xmlsImportados,
+    xmlsImportadosB: resB.xmlsImportados,
+    serie,
+  };
 }
 
 export async function getTopVendasGerais() {
@@ -364,56 +424,74 @@ export async function getTopVendasGerais() {
     if (!auth.success) return { success: false, error: auth.message };
     const session = auth.session;
 
-    const topVendasGeraisRaw = await prisma.vendaItem.groupBy({
-      by: ['itemId'],
-      where: {
-        vendaDiaria: { 
-          ownerId: session.ownerId,
-          ...(session.activeLojaId && { lojaId: session.activeLojaId })
-        }
-      },
-      _sum: {
-        quantidade: true,
-        valorLiquido: true,
-      },
-      orderBy: {
-        _sum: {
-          quantidade: 'desc'
-        }
-      },
-      take: 50
-    });
+    const ownerId = session.ownerId;
+    const lojaId = session.activeLojaId || null;
 
-    const itemIds = topVendasGeraisRaw.map((t: any) => t.itemId);
-    
-    const itemsDetails = await prisma.item.findMany({
-      where: { id: { in: itemIds } },
-      select: {
-        id: true,
-        codigoInterno: true,
-        nome: true,
-        unidade: true
+    const getCachedTopVendas = unstable_cache(
+      async () => computeTopVendasGerais(ownerId, lojaId),
+      ["dashboard-top-vendas", ownerId, lojaId || "all"],
+      {
+        tags: [dashboardStoreTag(ownerId, lojaId), dashboardOwnerTag(ownerId)],
+        revalidate: DASHBOARD_CACHE_TTL_SECONDS,
       }
-    });
+    );
 
-    const itemsMap = new Map(itemsDetails.map((i: any) => [i.id, i]));
-
-    const topVendasGerais = topVendasGeraisRaw.map((t: any) => {
-      const detail = itemsMap.get(t.itemId);
-      return {
-        itemId: t.itemId,
-        codigoInterno: detail?.codigoInterno || "-",
-        nome: detail?.nome || "Desconhecido",
-        unidade: detail?.unidade || "UN",
-        quantidade: Number(t._sum.quantidade || 0),
-        receita: Number(t._sum.valorLiquido || 0)
-      };
-    });
-
-    return { success: true, data: topVendasGerais };
+    const data = await getCachedTopVendas();
+    return { success: true, data };
   } catch (error) {
     console.error("Erro ao buscar top vendas:", error);
     return { success: false, error: "Falha ao buscar top vendas." };
   }
+}
+
+async function computeTopVendasGerais(ownerId: string, lojaId: string | null) {
+  const topVendasGeraisRaw = await prisma.vendaItem.groupBy({
+    by: ["itemId"],
+    where: {
+      vendaDiaria: {
+        ownerId,
+        ...(lojaId && { lojaId }),
+      },
+    },
+    _sum: {
+      quantidade: true,
+      valorLiquido: true,
+    },
+    orderBy: {
+      _sum: {
+        quantidade: "desc",
+      },
+    },
+    take: 50,
+  });
+
+  const itemIds = topVendasGeraisRaw.map((t: any) => t.itemId);
+
+  const itemsDetails =
+    itemIds.length > 0
+      ? await prisma.item.findMany({
+          where: { id: { in: itemIds } },
+          select: {
+            id: true,
+            codigoInterno: true,
+            nome: true,
+            unidade: true,
+          },
+        })
+      : [];
+
+  const itemsMap = new Map(itemsDetails.map((i: any) => [i.id, i]));
+
+  return topVendasGeraisRaw.map((t: any) => {
+    const detail = itemsMap.get(t.itemId);
+    return {
+      itemId: t.itemId,
+      codigoInterno: detail?.codigoInterno || "-",
+      nome: detail?.nome || "Desconhecido",
+      unidade: detail?.unidade || "UN",
+      quantidade: Number(t._sum.quantidade || 0),
+      receita: Number(t._sum.valorLiquido || 0),
+    };
+  });
 }
 

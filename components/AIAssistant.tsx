@@ -128,12 +128,6 @@ export function AIAssistant() {
     scrollToBottom();
   }, [messages, isLoading, isMaximized, isOpen]);
 
-  useEffect(() => {
-    const handleOpen = () => setIsOpen(true);
-    window.addEventListener("open-ai-assistant", handleOpen);
-    return () => window.removeEventListener("open-ai-assistant", handleOpen);
-  }, []);
-
   const handleSendMessage = async (text: string) => {
     if (!text.trim() || isLoading) return;
 
@@ -155,6 +149,24 @@ export function AIAssistant() {
       ]);
     }
   };
+
+  const sendMessageRef = useRef(handleSendMessage);
+  sendMessageRef.current = handleSendMessage;
+
+  useEffect(() => {
+    const handleOpen = (e: Event) => {
+      const customEvent = e as CustomEvent<{ prompt?: string }>;
+      const prompt = customEvent.detail?.prompt;
+      setIsOpen(true);
+      if (prompt && prompt.trim()) {
+        setTimeout(() => {
+          sendMessageRef.current(prompt);
+        }, 80);
+      }
+    };
+    window.addEventListener("open-ai-assistant", handleOpen);
+    return () => window.removeEventListener("open-ai-assistant", handleOpen);
+  }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {

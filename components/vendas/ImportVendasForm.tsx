@@ -9,6 +9,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { importVendasCSV } from "@/app/actions/import-vendas";
+import { invalidateClientDashboardCache } from "@/lib/dashboard-swr";
 import { toast } from "sonner";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -144,6 +145,7 @@ export function ImportVendasForm() {
 
       if (result.success) {
         toast.success(`Importação concluída! ${result.count} registros salvos.`);
+        invalidateClientDashboardCache();
         resetForm();
       } else {
         toast.error(result.error || "Erro ao importar o arquivo.");

@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { deleteVenda, deleteVendasEmLote } from "@/app/actions/import-vendas";
+import { invalidateClientDashboardCache } from "@/lib/dashboard-swr";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -239,6 +240,7 @@ export function HistoricoVendasList({ vendas }: { vendas: VendaResumo[] }) {
       if (result.success) {
         toast.success("Importação excluída com sucesso!");
         setSelectedIds((prev) => prev.filter((id) => id !== vendaToDelete));
+        invalidateClientDashboardCache();
       } else {
         toast.error(result.error || "Erro ao excluir importação.");
       }
@@ -266,6 +268,7 @@ export function HistoricoVendasList({ vendas }: { vendas: VendaResumo[] }) {
         const deletedSet = new Set(batchDeleteTarget.ids);
         setSelectedIds((prev) => prev.filter((id) => !deletedSet.has(id)));
         setBatchDeleteTarget(null);
+        invalidateClientDashboardCache();
       } else {
         toast.error(result.error || "Erro ao excluir importações em lote.");
       }

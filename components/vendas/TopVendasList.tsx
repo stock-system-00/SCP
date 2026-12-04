@@ -11,6 +11,8 @@ import { Trophy, Loader2, LayoutGrid, List } from "lucide-react";
 import { brl, num } from "@/lib/format";
 import { useIsMobile } from "@/components/ui/use-mobile";
 import { getTopVendasGerais } from "@/app/actions/dashboard";
+import { useAuth } from "@/lib/auth-context";
+import { DASHBOARD_SWR_OPTIONS } from "@/lib/dashboard-swr";
 
 export type TopVendaItem = {
   itemId: string;
@@ -131,15 +133,16 @@ function Content({ ranking, isLoading }: { ranking: TopVendaItem[], isLoading: b
 export function TopVendasList() {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
-  
+  const { activeLojaId } = useAuth();
+
   const { data, isLoading } = useSWR(
-    open ? "top_vendas" : null,
+    open ? ["top_vendas", activeLojaId ?? "all"] : null,
     async () => {
       const result = await getTopVendasGerais();
       if (!result.success) throw new Error(result.error);
       return result.data as TopVendaItem[];
     },
-    { revalidateOnFocus: false }
+    DASHBOARD_SWR_OPTIONS
   );
 
   const ranking = data || [];

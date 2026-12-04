@@ -25,11 +25,13 @@ import { DashboardCharts } from "@/components/dashboard/dashboard-charts";
 import { CriticalItems } from "@/components/dashboard/critical-items";
 import { DashboardKpis } from "@/components/dashboard/dashboard-kpis";
 import { DashboardFilters } from "@/components/dashboard/dashboard-filters";
+import { AnaliseView } from "@/components/dashboard/AnaliseView";
 import { TopVendasList } from "@/components/vendas/TopVendasList";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
 import { brl, pct, num } from "@/lib/format";
+import { DASHBOARD_SWR_OPTIONS } from "@/lib/dashboard-swr";
 
 type ProdutoLinha = {
   codigo: string;
@@ -147,9 +149,25 @@ function rotulo(modo: Modo, valor: string) {
 
 const delta = (a: number, b: number) => (b === 0 ? (a === 0 ? 0 : 100) : ((a - b) / Math.abs(b)) * 100);
 
+type DashboardTab = "estufa" | "analise";
+
 export default function Dashboard() {
-  const { hasPermission, isLoading } = useAuth();
+  const { hasPermission, isLoading, activeLojaId } = useAuth();
   const router = useRouter();
+
+  const [activeTab, setActiveTab] = useState<DashboardTab>("estufa");
+
+  useEffect(() => {
+    const savedTab = localStorage.getItem("dashboard_active_tab") as DashboardTab | null;
+    if (savedTab === "estufa" || savedTab === "analise") {
+      setActiveTab(savedTab);
+    }
+  }, []);
+
+  const handleTabChange = (tab: DashboardTab) => {
+    setActiveTab(tab);
+    localStorage.setItem("dashboard_active_tab", tab);
+  };
 
   useEffect(() => {
     if (!isLoading && !hasPermission("dashboard:ver")) {
@@ -199,14 +217,14 @@ export default function Dashboard() {
   const diasB = useMemo(() => periodoDias(modo, pb), [modo, pb]);
 
   const { data: dashboardData, isLoading: isLoadingReal, error } = useSWR(
-    ['dashboard_metrics', diasA, diasB],
-    async ([, dA, dB]: [string, string[], string[]]) => {
+    activeTab === "estufa" ? ['dashboard_metrics', activeLojaId ?? "all", diasA, diasB] : null,
+    async ([, , dA, dB]: [string, string, string[], string[]]) => {
       const { getRealDashboardMetrics } = await import("@/app/actions/dashboard");
       const result = await getRealDashboardMetrics(dA, dB);
       if (!result.success) throw new Error(result.error || "Erro ao carregar");
       return result.data;
     },
-    { revalidateOnFocus: false }
+    DASHBOARD_SWR_OPTIONS
   );
 
   useEffect(() => {
@@ -254,27 +272,65 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
-        title="Painel de estufa"
-        description={`${rotulo(modo, pa)} vs ${rotulo(modo, pb)} · ${num(A.xmlsImportados)} XMLs importados`}
+        title={activeTab === "analise" ? "Análise Gerencial" : "Painel de estufa"}
+        description={
+          activeTab === "analise"
+            ? "Diagnóstico de faturamento, perdas e causas"
+            : `${rotulo(modo, pa)} vs ${rotulo(modo, pb)} · ${num(A.xmlsImportados)} XMLs importados`
+        }
       >
-        <div className="flex items-center gap-2">
-          <TopVendasList />
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-lg bg-surface p-0.5 text-xs">
-            {(["dia", "semana", "mes"] as Modo[]).map((m) => (
-              <button
-                key={m}
-                onClick={() => handleModoChange(m)}
-                className={`rounded-md px-3 py-1.5 capitalize transition-colors ${modo === m ? "bg-surface-3 text-foreground" : "text-muted-foreground hover:text-foreground"
-                  }`}
-              >
-                {m === "mes" ? "mês" : m}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => handleTabChange("estufa")}
+              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+                activeTab === "estufa"
+                  ? "bg-surface-3 text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Painel de Estufa
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange("analise")}
+              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+                activeTab === "analise"
+                  ? "bg-surface-3 text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Análise
+            </button>
           </div>
+
+          {activeTab === "estufa" && (
+            <>
+              <TopVendasList />
+              <div className="flex items-center gap-1 rounded-lg bg-surface p-0.5 text-xs">
+                {(["dia", "semana", "mes"] as Modo[]).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => handleModoChange(m)}
+                    className={`rounded-md px-3 py-1.5 capitalize transition-colors ${modo === m ? "bg-surface-3 text-foreground" : "text-muted-foreground hover:text-foreground"
+                      }`}
+                  >
+                    {m === "mes" ? "mês" : m}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </PageHeader>
 
-      <main className="flex-1 overflow-y-auto space-y-6 px-4 py-5 md:px-8 md:py-6">
+      {activeTab === "analise" ? (
+        <main className="flex-1 overflow-y-auto px-4 py-5 md:px-8 md:py-6">
+          <AnaliseView />
+        </main>
+      ) : (
+        <main className="flex-1 overflow-y-auto space-y-6 px-4 py-5 md:px-8 md:py-6">
         { }
         <DashboardFilters
           modo={modo}
@@ -425,7 +481,8 @@ export default function Dashboard() {
             Buscando dados no banco...
           </p>
         )}
-      </main>
+        </main>
+      )}
     </>
   );
 }

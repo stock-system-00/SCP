@@ -4,6 +4,7 @@
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { revalidatePath } from "next/cache";
+import { invalidateDashboardCache } from "@/lib/dashboard-cache";
 import { r2 } from "@/lib/r2";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { randomUUID } from "crypto";
@@ -269,6 +270,7 @@ export async function importNFeXML(formData: FormData) {
     );
 
     revalidatePath("/nfe-importacao");
+    invalidateDashboardCache(user.ownerId, user.activeLojaId);
     return { success: true, count: itensNFe.length, nfeId: nfe.id };
   } catch (error: any) {
     console.error("Erro importNFeXML:", error);
@@ -329,6 +331,7 @@ export async function mapItemToCatalog(nfeItemId: string, catalogItemId: string,
 
     revalidatePath("/nfe-importacao");
     revalidatePath(`/nfe-importacao/${updatedItem.nfeCompraId}`);
+    invalidateDashboardCache(user.ownerId, user.activeLojaId);
     return { success: true };
   } catch (error: any) {
     console.error("Erro mapItemToCatalog:", error);
@@ -379,6 +382,7 @@ export async function unmapItemFromCatalog(nfeItemId: string, catalogItemId: str
 
     revalidatePath("/nfe-importacao");
     revalidatePath(`/nfe-importacao/${updatedItem.nfeCompraId}`);
+    invalidateDashboardCache(user.ownerId, user.activeLojaId);
     return { success: true };
   } catch (error: any) {
     console.error("Erro unmapItemFromCatalog:", error);
@@ -417,6 +421,7 @@ export async function deleteNFeImport(id: string) {
     );
 
     revalidatePath("/nfe-importacao");
+    invalidateDashboardCache(user.ownerId, user.activeLojaId);
     return { success: true };
   } catch (error: any) {
     console.error("Erro ao excluir NFe:", error);
@@ -596,6 +601,7 @@ export async function importSingleNFeBatchItem(formData: FormData): Promise<Batc
     }
 
     revalidatePath("/nfe-importacao");
+    invalidateDashboardCache(user.ownerId!, user.activeLojaId);
 
     return {
       fileName,

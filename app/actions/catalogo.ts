@@ -3,6 +3,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { invalidateDashboardCache } from "@/lib/dashboard-cache";
 import { ItemUnidade } from "@prisma/client";
 import { Item } from "@/lib/types";
 import { getSession } from "@/lib/session";
@@ -139,6 +140,7 @@ export async function createItem(data: CreateItemData) {
     });
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     console.error("Erro ao criar item:", error);
@@ -196,6 +198,7 @@ export async function updateItem(id: string, data: Partial<CreateItemData>) {
     });
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     console.error("Erro ao atualizar item:", error);
@@ -225,6 +228,7 @@ export async function toggleItemStatus(id: string) {
     });
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true, newStatus: novoStatus };
   } catch (error) {
     return { success: false, message: "Erro ao alterar status." };
@@ -258,6 +262,7 @@ export async function updateItemCustoInline(id: string, novoCusto: number) {
     });
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     console.error("Erro ao atualizar custo inline:", error);
@@ -285,6 +290,7 @@ export async function deleteItem(id: string) {
     await prisma.item.delete({ where: { id } });
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true };
   } catch (error) {
     console.error("Erro ao deletar item:", error);
@@ -344,6 +350,7 @@ export async function deleteItensEmLote(ids: string[]) {
     ]);
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return {
       success: true,
       count: validIds.length,
@@ -493,6 +500,7 @@ export async function importarItens(
     }
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return {
       success: true,
       count: criados + atualizados,
@@ -650,6 +658,7 @@ export async function atualizarPrecosLote(itensParaAtualizar: { codigoInterno: s
     }
 
     revalidatePath("/catalogo");
+    invalidateDashboardCache(session.ownerId, session.activeLojaId);
     return { success: true, count };
   } catch (error) {
     console.error("Erro na atualização de preços:", error);

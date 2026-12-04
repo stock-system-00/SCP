@@ -254,3 +254,41 @@ export async function deleteVenda(id: string) {
     return { success: false, error: "Erro interno ao excluir a venda. " + (error.message || "") };
   }
 }
+
+export async function deleteVendasEmLote(ids: string[]) {
+  const session = await getSession();
+  if (!session) return { success: false, error: "Não autorizado." };
+
+  const uniqueIds = Array.from(
+    new Set((ids || []).filter((id) => typeof id === "string" && id.trim().length > 0))
+  );
+
+  if (uniqueIds.length === 0) {
+    return { success: false, error: "Nenhuma importação selecionada." };
+  }
+
+  const ownerId = session.ownerId || session.id;
+
+  try {
+    const result = await prisma.vendaDiaria.deleteMany({
+      where: {
+        id: { in: uniqueIds },
+        ownerId,
+        ...(session.activeLojaId && { lojaId: session.activeLojaId }),
+      },
+    });
+
+    if (result.count === 0) {
+      return { success: false, error: "Nenhuma importação encontrada ou sem permissão." };
+    }
+
+    revalidatePath("/vendas");
+    return { success: true, count: result.count };
+  } catch (error: any) {
+    console.error("Erro ao excluir vendas em lote:", error);
+    return {
+      success: false,
+      error: "Erro interno ao excluir as vendas selecionadas. " + (error.message || ""),
+    };
+  }
+}

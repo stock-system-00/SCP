@@ -46,6 +46,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Carousel } from "@/components/dash/Carousel";
 
 function getClosedMonthKey(offsetFromCurrent: number): string {
   const now = new Date();
@@ -436,131 +437,131 @@ export function AnaliseView() {
       ) : !data || !resumoA ? null : (
         <>
           {/* Bloco 1 — 4 KPIs Executivos */}
-          <section className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {/* KPI 1: Faturamento */}
-            <div className="rounded-xl bg-surface px-4 py-3.5">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Faturamento · {resumoA.label}
-              </p>
-              <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl text-foreground">
-                {brl2(resumoA.faturamento)}
-              </p>
-              <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                {fatDeltaPct !== null && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 tabular-nums ${
-                      fatDeltaPct >= 0 ? "text-positive" : "text-negative"
-                    }`}
-                  >
-                    {fatDeltaPct >= 0 ? (
-                      <ArrowUpRight className="h-3 w-3" />
-                    ) : (
-                      <ArrowDownRight className="h-3 w-3" />
+          <section>
+            <Carousel gridClass="md:grid-cols-2 lg:grid-cols-4">
+              {[
+                <div key="fat" className="rounded-xl bg-surface px-4 py-3.5 h-full">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Faturamento · {resumoA.label}
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl text-foreground">
+                    {brl2(resumoA.faturamento)}
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                    {fatDeltaPct !== null && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 tabular-nums ${
+                          fatDeltaPct >= 0 ? "text-positive" : "text-negative"
+                        }`}
+                      >
+                        {fatDeltaPct >= 0 ? (
+                          <ArrowUpRight className="h-3 w-3" />
+                        ) : (
+                          <ArrowDownRight className="h-3 w-3" />
+                        )}
+                        {pct1(Math.abs(fatDeltaPct))}
+                      </span>
                     )}
-                    {pct1(Math.abs(fatDeltaPct))}
-                  </span>
-                )}
-                <span className="truncate text-muted-foreground">
-                  média {brl2(resumoA.mediaDiaria)}/dia · {resumoA.diasAlimentados}d
-                </span>
-              </div>
-            </div>
+                    <span className="truncate text-muted-foreground">
+                      média {brl2(resumoA.mediaDiaria)}/dia · {resumoA.diasAlimentados}d
+                    </span>
+                  </div>
+                </div>,
 
-            {/* KPI 2: Custo de Perdas */}
-            <div className="rounded-xl bg-surface px-4 py-3.5">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                Custo de Perdas
-              </p>
-              <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl text-warning">
-                {brl2(resumoA.custoPerda)}
-              </p>
-              <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                {perdaDeltaPct !== null && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 tabular-nums ${
-                      perdaDeltaPct <= 0 ? "text-positive" : "text-negative"
-                    }`}
-                  >
-                    {perdaDeltaPct > 0 ? (
-                      <ArrowUpRight className="h-3 w-3" />
-                    ) : (
-                      <ArrowDownRight className="h-3 w-3" />
+                <div key="perda" className="rounded-xl bg-surface px-4 py-3.5 h-full">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Custo de Perdas
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl text-warning">
+                    {brl2(resumoA.custoPerda)}
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                    {perdaDeltaPct !== null && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 tabular-nums ${
+                          perdaDeltaPct <= 0 ? "text-positive" : "text-negative"
+                        }`}
+                      >
+                        {perdaDeltaPct > 0 ? (
+                          <ArrowUpRight className="h-3 w-3" />
+                        ) : (
+                          <ArrowDownRight className="h-3 w-3" />
+                        )}
+                        {pct1(Math.abs(perdaDeltaPct))}
+                      </span>
                     )}
-                    {pct1(Math.abs(perdaDeltaPct))}
-                  </span>
-                )}
-                <span className="truncate text-muted-foreground">
-                  venda {brl2(resumoA.vendaPerda)} · {resumoA.totalEventos} reg.
-                </span>
-              </div>
-            </div>
+                    <span className="truncate text-muted-foreground">
+                      venda {brl2(resumoA.vendaPerda)} · {resumoA.totalEventos} reg.
+                    </span>
+                  </div>
+                </div>,
 
-            {/* KPI 3: % Perda s/ Faturamento */}
-            <div className="rounded-xl bg-surface px-4 py-3.5">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                % Perda s/ Faturamento
-              </p>
-              <p
-                className={`mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl ${lossToneClass}`}
-              >
-                {pct2(resumoA.pctPerdaSobreVenda)}
-              </p>
-              <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                {pctPerdaDeltaPP !== null && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 tabular-nums ${
-                      pctPerdaDeltaPP <= 0 ? "text-positive" : "text-negative"
-                    }`}
+                <div key="pct" className="rounded-xl bg-surface px-4 py-3.5 h-full">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    % Perda s/ Faturamento
+                  </p>
+                  <p
+                    className={`mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl ${lossToneClass}`}
                   >
-                    {pctPerdaDeltaPP > 0 ? (
-                      <ArrowUpRight className="h-3 w-3" />
-                    ) : (
-                      <ArrowDownRight className="h-3 w-3" />
+                    {pct2(resumoA.pctPerdaSobreVenda)}
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                    {pctPerdaDeltaPP !== null && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 tabular-nums ${
+                          pctPerdaDeltaPP <= 0 ? "text-positive" : "text-negative"
+                        }`}
+                      >
+                        {pctPerdaDeltaPP > 0 ? (
+                          <ArrowUpRight className="h-3 w-3" />
+                        ) : (
+                          <ArrowDownRight className="h-3 w-3" />
+                        )}
+                        {pctPerdaDeltaPP >= 0 ? "+" : ""}
+                        {pctPerdaDeltaPP.toFixed(2).replace(".", ",")} p.p.
+                      </span>
                     )}
-                    {pctPerdaDeltaPP >= 0 ? "+" : ""}
-                    {pctPerdaDeltaPP.toFixed(2).replace(".", ",")} p.p.
-                  </span>
-                )}
-                <span className="truncate text-muted-foreground">meta: até 3,0%</span>
-              </div>
-            </div>
+                    <span className="truncate text-muted-foreground">meta: até 3,0%</span>
+                  </div>
+                </div>,
 
-            {/* KPI 4: Impacto no Resultado (comparativo) ou Volume Descartado (acumulado) */}
-            {isComparativo && data.impactoResultado !== null ? (
-              <div className="rounded-xl bg-surface px-4 py-3.5">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Impacto no Resultado
-                </p>
-                <p
-                  className={`mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl ${
-                    data.impactoResultado >= 0 ? "text-positive" : "text-negative"
-                  }`}
-                >
-                  {data.impactoResultado >= 0 ? "+" : ""}
-                  {brl2(data.impactoResultado)}
-                </p>
-                <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                  <span className="truncate text-muted-foreground">
-                    variação venda + variação perda
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-xl bg-surface px-4 py-3.5">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  Volume Descartado
-                </p>
-                <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl text-foreground">
-                  {num2(resumoA.qtdDescartada)}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">kg / un</span>
-                </p>
-                <div className="mt-2 flex items-center gap-1.5 text-[11px]">
-                  <span className="truncate text-muted-foreground">
-                    {resumoA.totalEventos} eventos no período
-                  </span>
-                </div>
-              </div>
-            )}
+                isComparativo && data.impactoResultado !== null ? (
+                  <div key="impacto" className="rounded-xl bg-surface px-4 py-3.5 h-full">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Impacto no Resultado
+                    </p>
+                    <p
+                      className={`mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl ${
+                        data.impactoResultado >= 0 ? "text-positive" : "text-negative"
+                      }`}
+                    >
+                      {data.impactoResultado >= 0 ? "+" : ""}
+                      {brl2(data.impactoResultado)}
+                    </p>
+                    <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                      <span className="truncate text-muted-foreground">
+                        variação venda + variação perda
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div key="volume" className="rounded-xl bg-surface px-4 py-3.5 h-full">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Volume Descartado
+                    </p>
+                    <p className="mt-1.5 text-[22px] font-semibold leading-none tabular-nums md:text-2xl text-foreground">
+                      {num2(resumoA.qtdDescartada)}{" "}
+                      <span className="text-xs font-normal text-muted-foreground">kg / un</span>
+                    </p>
+                    <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                      <span className="truncate text-muted-foreground">
+                        {resumoA.totalEventos} eventos no período
+                      </span>
+                    </div>
+                  </div>
+                ),
+              ]}
+            </Carousel>
           </section>
 
           {resumoA.faturamento === 0 && resumoA.totalEventos === 0 ? (
@@ -1027,7 +1028,7 @@ export function AnaliseView() {
               </section>
 
               {/* Bloco 5 — Produtos Ofensores */}
-              <section className="rounded-xl bg-surface p-4 space-y-3">
+              <section className="hidden md:block rounded-xl bg-surface p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-[13px] font-medium">
